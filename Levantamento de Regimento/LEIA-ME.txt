@@ -1,40 +1,57 @@
 FORMULÁRIO DE LEVANTAMENTO DE REGIMENTO - Grupo Gadens
+(atualizado em 08/12/2026, para o modelo RE.GG.PRO.001 Rev. 01)
 
 O QUE É
-Página com perguntas sobre uma reunião ou comitê. Ao final, gera um Word já no modelo oficial
-RE.GG.PRO.001 (capa, cabeçalho, rodapé e as 9 seções), pronto para a equipe de Processos revisar.
+Página com perguntas sobre um fórum (reunião de gestão ou comitê). Ao final, gera um Word já no modelo
+oficial RE.GG.PRO.001 Rev. 01 (capa, cabeçalho, rodapé e as 17 seções), pronto para a equipe de Processos revisar.
+
+O MODELO NOVO TEM DOIS CAMINHOS
+O campo "Tipo de fórum" (na identificação) escolhe o modelo do Word:
+- Comitê: todas as seções, inclusive as só de Comitê (5 Natureza e alçada, 6 Escopo, 9 Quórum e decisão,
+  10 Conflito de interesses e sigilo, 11 Escalada).
+- Reunião de gestão: as seções 5, 6, 9, 10 e 11 NÃO existem no Word (decisão do Bruno, 08/12/2026; o modelo oficial
+  manda "Não aplicável a Reunião de gestão", mas ele preferiu sem). Saem também o item de quórum da pauta e o
+  indicador "Presença". Os títulos seguintes sobem de número sozinhos e o script corrige as remissões do texto fixo.
+Na tela, as perguntas só de Comitê (7 a 12 e 27) somem quando o tipo é Reunião de gestão, e a numeração das
+perguntas se ajusta sozinha.
 
 ARQUIVOS
 - Formulário de Levantamento de Regimento - Interativo - Grupo Gadens.html : a página (abre no Chrome ou Edge; funciona sem internet)
-- RE.GG.PRO.001 - MODELO REGIMENTO com marcadores.docx : o modelo oficial com marcadores {{...}} no lugar dos textos de instrução
-- montar_modelo_regimento.py : gera o modelo com marcadores a partir do template oficial
-- montar_formulario_regimento.py : gera a página a partir do formulário de POP + o modelo com marcadores
+- RE.GG.PRO.001 - MODELO REGIMENTO COMITE com marcadores.docx : modelo do Word para Comitê, com marcadores {{...}}
+- RE.GG.PRO.001 - MODELO REGIMENTO REUNIAO DE GESTAO com marcadores.docx : idem, para Reunião de gestão
+- montar_modelo_regimento.py : (1) "oficial": recoloca Revisor e Validador no Controle de emissão do modelo baixado;
+  (2) "modelos": gera os dois modelos com marcadores a partir do modelo oficial
+- montar_formulario_regimento.py : gera a página a partir do formulário de POP + os dois modelos com marcadores
 
-COMO REFAZER (se o template ou o formulário de POP mudarem)
-  python montar_modelo_regimento.py "<RE.GG.PRO.001 - MODELO PADRÃO DE REGIMENTO.docx>" "RE.GG.PRO.001 - MODELO REGIMENTO com marcadores.docx"
-  python montar_formulario_regimento.py "<Formulário de Levantamento de Processo - Interativo - Grupo Gadens.html>" "RE.GG.PRO.001 - MODELO REGIMENTO com marcadores.docx" "Formulário de Levantamento de Regimento - Interativo - Grupo Gadens.html"
+COMO REFAZER (se o modelo oficial ou o formulário de POP mudarem)
+  python montar_modelo_regimento.py modelos "<RE.GG.PRO.001 - MODELO PADRÃO DE REGIMENTO.docx>" "RE.GG.PRO.001 - MODELO REGIMENTO COMITE com marcadores.docx" "RE.GG.PRO.001 - MODELO REGIMENTO REUNIAO DE GESTAO com marcadores.docx"
+  python montar_formulario_regimento.py "<Formulário de Levantamento de Processo - Interativo - Grupo Gadens.html>" "RE.GG.PRO.001 - MODELO REGIMENTO COMITE com marcadores.docx" "RE.GG.PRO.001 - MODELO REGIMENTO REUNIAO DE GESTAO com marcadores.docx" "Formulário de Levantamento de Regimento - Interativo - Grupo Gadens.html"
+  depois: organizador de documentos\atualizar_formularios.py (6 caminhos) para levar ao painel.
 
-COMO AS PERGUNTAS SE LIGAM AO WORD
+COMO AS PERGUNTAS SE LIGAM AO WORD (numeração de um Comitê)
   1 e 2   -> 1. Objetivo
   3       -> 2. Aplicação
-  4       -> 3. Áreas Envolvidas (lista com marcador)
-  5 e 6   -> 4. Governança: Convocação/Agendamento
-  7 e 8   -> 4. Governança: Periodicidade
-  9       -> 4. Governança: Formato
-  10      -> 4. Governança: Pauta/Material de Apoio
-  11 e 12 -> 4. Governança: Registro/Ata
-  13      -> 5. Papéis e Responsabilidades (tabela)
-  14      -> 6. Entradas (Inputs) (tabela)
-  15      -> 7. Saídas (Outputs) (tabela)
-  16      -> 8. Referências (lista com marcador)
-  17      -> apoio ao elaborador (não vai para o Word)
-O Controle de Emissão, o código, as datas e os aprovadores ficam como no template (Processos preenche).
+  4 e 5   -> 3. Classificação do fórum (Vigência; o Tipo vem da identificação)
+  6       -> 4. Áreas envolvidas (lista com marcador)
+  7 a 10  -> 5. Natureza e alçada (só Comitê): tipo de Comitê, instância superior, "Outra", instrumento de delegação
+  11, 12  -> 6. Escopo (só Comitê): temas x limite; "Fora do escopo" (a tabela sai do Word se ficar em branco)
+  13 a 16 -> 7. Composição: Coordenador, Secretário, Membros, Convidados (a responsabilidade de cada função é texto fixo)
+  17 a 22 -> 8. Governança: convocação, periodicidade, formato, quem envia o material, antecedência, local da ata
+  23 a 26 -> 8.1 Pauta: temas (tipo e tempo) e minutos dos itens fixos
+  27      -> 9. Quórum e decisão (só Comitê): prazo da recomendação
+  28      -> 12. Entradas (Inputs)
+  29      -> 13. Saídas (Outputs)
+  30      -> 14. Encaminhamentos: ferramenta de acompanhamento
+  31      -> 16. Referências (em Comitê, o instrumento de delegação entra sozinho)
+  32      -> apoio ao elaborador (não vai para o Word)
+O código do documento sai RE.<empresa>.<setor>.XXX (o número de sequência é de Processos), Revisão 00, data do dia,
+Status "Em elaboração". O Controle de emissão sai com uma linha (revisão 00, Elaboração inicial) e as etapas
+Elaboração, Revisor, Validador e Aprovação. Os textos de instrução do modelo (cinza e itálico) não saem no Word.
 
-REUNIÃO COM ETAPAS (como V0, V1 e V2 no Comitê de Novos Negócios)
-O modelo oficial tem uma tabela só por seção. Por isso, quem preenche escreve o nome da etapa no começo
-de cada linha (ex.: "V0 - ..."). Nenhum título novo é criado no Word.
+BASE DOS EXEMPLOS
+O botão "?" mostra "Como preencher" (tirado do texto do próprio modelo) e, quando existe, exemplo de Regimento já
+publicado (RE.GG.NNG.001, RE.IG.PJC.001, RE.GG.PJC.006, RE.CM.PJC.003). Pergunta nova sem exemplo publicado mostra só a
+explicação: nenhum exemplo foi inventado.
 
-BASE DAS PERGUNTAS E DOS EXEMPLOS
-Template RE.GG.PRO.001 e Regimento RE.GG.NNG.001 (Comitês de Novos Negócios).
-As perguntas 6, 8 e 12 cobrem pontos que costumam faltar nos Regimentos: quórum, o que fazer se a reunião
-não acontece e prazos da ata e das pendências.
+REGIMENTOS JÁ PUBLICADOS
+Seguem a estrutura anterior (9 seções) e não foram alterados.

@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Monta o 'Formulario de Levantamento de Regimento' a partir do formulario de POP.
+"""Monta o 'Formulario de Levantamento de Regimento' a partir do formulario de POP (modelo RE.GG.PRO.001 Rev01 v3).
 
 Uso:
-  python montar_formulario_regimento.py <formulario_POP.html> <modelo_RE_com_marcadores.docx> <saida.html>
+  python montar_formulario_regimento.py <formulario_POP.html> <modelo_COMITE.docx> <modelo_GESTAO.docx> <saida.html>
 
 - <formulario_POP.html>: formulario interativo de POP (fonte do layout, voz, progresso, tema).
-- <modelo_RE_com_marcadores.docx>: gerado por montar_modelo_regimento.py (embutido no HTML em base64).
-As perguntas seguem as 9 secoes do RE.GG.PRO.001; os exemplos do botao "?" vem do RE.GG.NNG.001
-(Comites de Novos Negocios). Se o formulario de POP mudar, basta rodar de novo (o script avisa se
-algum trecho nao for encontrado).
+- <modelo_COMITE.docx> e <modelo_GESTAO.docx>: gerados por montar_modelo_regimento.py (embutidos no HTML em base64).
+  O formulario escolhe o modelo pelo campo "Tipo de forum": Comite usa o primeiro; Reuniao de gestao usa o segundo
+  (que traz "Nao aplicavel a Reuniao de gestao" nas secoes 5, 6, 9, 10 e 11).
+- As perguntas so de Comite (secoes 5, 6 e 9) somem da tela quando o tipo e Reuniao de gestao.
+- Os exemplos do botao "?" vem de Regimentos ja publicados (RE.GG.NNG.001 e outros); pergunta nova sem exemplo
+  mostra so a explicacao ("Como preencher"), tirada do proprio modelo. Nada de exemplo inventado.
 """
 import sys, re, json, base64
 
@@ -32,7 +34,7 @@ F = "RE.GG.NNG.001 · Comitês de Novos Negócios"
 DD = "RE.IG.PJC.001 · Comitê de Due Diligence (Incorporadora Gadens)"
 CE = "RE.GG.PJC.006 · Comitê Extraordinário de Revisão de Projeto (CERP)"
 AN = "RE.CM.PJC.003 · Comitês de Anteprojeto (Make It)"
-EXEMPLOS = {
+EXEMPLOS_ANTIGOS = {
     "q1": [
         {"fonte": F, "texto":
             "V0: Avaliar estrategicamente terrenos identificados como oportunidades de negócio, promovendo o alinhamento entre as áreas envolvidas e validando as premissas iniciais técnicas, comerciais, mercadológicas e econômico-financeiras que suportam a viabilidade preliminar do empreendimento.\n"
@@ -147,7 +149,7 @@ EXEMPLOS = {
         {"fonte": CE, "texto": "PO 04.004 – Apontamentos no Construflow;\nPO 04.007 – Escala de classificação de alterações (Épico, Marco, Estória ou Atividade)."},
     ],
 }
-EXEMPLOS_NOTAS = {
+EXEMPLOS_NOTAS_ANTIGAS = {
     "q1": "Quando a reunião tem etapas (como V0, V1 e V2 no Comitê de Novos Negócios), escreva um objetivo por etapa, começando pelo nome da etapa.",
     "q4": "Nos Regimentos publicados as áreas aparecem em uma frase corrida. Aqui, escreva uma por linha: o formulário monta a lista no Word.",
     "q6": "Nenhum Regimento publicado fixa um mínimo de presentes. O exemplo mostra como os Regimentos indicam quem é obrigatório e quem participa só se necessário. Esta pergunta existe para cobrir essa lacuna.",
@@ -155,74 +157,185 @@ EXEMPLOS_NOTAS = {
     "q13": "Se a reunião tem etapas, repita a mesma área quantas vezes precisar e comece o texto com a etapa. Ex.: “V0 — avaliar …”.",
 }
 
+
+# exemplos (so os que continuam fazendo sentido no modelo novo): pergunta antiga -> pergunta nova
+_MAPA = {"q1": "q1", "q2": "q2", "q3": "q3", "q4": "q6", "q5": "q17", "q7": "q18", "q9": "q19",
+         "q10": "q23", "q11": "q22", "q14": "q28", "q15": "q29", "q16": "q31"}
+EXEMPLOS = {novo: EXEMPLOS_ANTIGOS[velho] for velho, novo in _MAPA.items() if velho in EXEMPLOS_ANTIGOS}
+EXEMPLOS_NOTAS = {
+    "q1": "Quando a reunião tem etapas (como V0, V1 e V2 no Comitê de Novos Negócios), escreva um objetivo por etapa, começando pelo nome da etapa.",
+    "q6": "Nos Regimentos publicados as áreas aparecem em uma frase corrida. Aqui, escreva uma por linha: o formulário monta a lista no Word.",
+    "q23": "Exemplos de como os Regimentos publicados descrevem o que é tratado em cada reunião. Aqui, escreva um tema por linha e informe o tipo e o tempo.",
+}
+
 # ------------------------------------------------------------------ perguntas
-T = "Regimento · Seção "
 QUESTIONS_JS = r'''  var QUESTIONS = [
-    {id:"q1", num:1, title:"Para que existe essa reunião ou comitê? O que ela quer alcançar?",
-      dica:'Escreva em poucas frases. Se a reunião tem etapas (ex.: V0, V1, V2), escreva uma etapa por linha, começando pelo nome dela.',
+    {id:"q1", num:1, title:"Para que existe esse fórum? O que ele quer alcançar e que problema resolve?",
+      dica:'Escreva em 2 a 4 frases. Se a reunião tem etapas (ex.: V0, V1, V2), escreva uma etapa por linha, começando pelo nome dela.',
       label:"Regimento · Seção 1 — Objetivo", type:"text", required:true, autoGrow:true},
-    {id:"q2", num:2, title:"O que a reunião decide? Quais respostas ela pode dar e como a decisão é tomada?",
+    {id:"q2", num:2, title:"O que o fórum decide? Quais respostas ele pode dar e como a decisão é tomada?",
       dica:'Ex.: aprovar (Go), reprovar (No Go) ou pedir ajustes. Diga quem tem a palavra final ou se vale a maioria. Se não houver decisão, escreva "não há decisão".',
       label:"Regimento · Seção 1 — Objetivo", type:"text", autoGrow:true},
-    {id:"q3", num:3, title:"Para quais empresas do grupo essa reunião vale?",
-      dica:'Ex.: "Aplica-se às incorporadoras Gadens e Make It." Se valer para todas, escreva "Grupo Gadens".',
-      label:"Regimento · Seção 2 — Aplicação", type:"text"},
-    {id:"q4", num:4, title:"Quais áreas participam da reunião? O que cada uma faz, em uma frase? A presença é obrigatória ou só quando necessário?",
-      dica:'Uma área por linha. Ex.: "Jurídico (obrigatório)"; "Marketing (só quando necessário)". Indique qual área organiza e conduz a reunião.',
-      label:"Regimento · Seção 3 — Áreas envolvidas", type:"text", autoGrow:true},
-    {id:"q5", num:5, title:"Quem convoca e agenda a reunião? O que dá a largada para ela acontecer?",
-      dica:'Ex.: "A área de Novos Negócios convoca, organiza a pauta e envia o material com 2 dias úteis de antecedência." Diga também se a reunião acontece quando alguém pede ou depois de outra etapa.',
-      label:"Regimento · Seção 4 — Governança · Convocação/Agendamento", type:"text", autoGrow:true},
-    {id:"q6", num:6, title:"Quantas pessoas ou áreas precisam estar presentes para a reunião valer? E se faltarem, o que acontece?",
-      dica:'Ex.: "Precisa de Diretoria e Jurídico presentes. Sem eles, a reunião é remarcada." Se não houver mínimo, escreva "não há mínimo".',
-      label:"Regimento · Seção 4 — Governança · Convocação/Agendamento", type:"text", autoGrow:true},
-    {id:"q7", num:7, title:"Com que frequência a reunião acontece? Em que dia da semana e horário?",
-      dica:'Ex.: "Semanalmente, às terças-feiras, das 9h às 10h." Diga também se pode haver reunião extra.',
-      label:"Regimento · Seção 4 — Governança · Periodicidade", type:"text", autoGrow:true},
-    {id:"q8", num:8, title:"E se a reunião não puder acontecer na data? O que se faz?",
-      dica:'Ex.: "Remarcar para a mesma semana" ou "O assunto vai para a próxima reunião". Se não houver regra, escreva "não há regra".',
-      label:"Regimento · Seção 4 — Governança · Periodicidade", type:"text", autoGrow:true},
-    {id:"q9", num:9, title:"A reunião é presencial ou online? Existe alguma exceção?",
-      dica:'Ex.: "Preferencialmente presencial, podendo ser online quando necessário." Se for presencial, diga o local.',
-      label:"Regimento · Seção 4 — Governança · Formato", type:"text"},
-    {id:"q10", num:10, title:"O que é tratado em cada reunião? Que material precisa ser levado?",
-      dica:'Diga os assuntos da pauta e quem prepara o material. Se a reunião tem etapas, escreva uma etapa por linha, começando por "A Etapa de V0:".',
-      label:"Regimento · Seção 4 — Governança · Pauta/Material de Apoio", type:"text", autoGrow:true},
-    {id:"q11", num:11, title:"O que fica registrado depois da reunião? Quem faz a ata e onde ela é guardada?",
-      dica:'Ex.: "A ata é feita pela área de Incorporação e guardada na pasta do comitê no SharePoint. Ela traz as decisões e os próximos passos."',
-      label:"Regimento · Seção 4 — Governança · Registro/Ata", type:"text", autoGrow:true},
-    {id:"q12", num:12, title:"Qual o prazo para enviar a ata? Existe prazo para as áreas resolverem as pendências que a reunião deixou?",
-      dica:'Ex.: "A ata é enviada em até 2 dias úteis. As pendências são devolvidas em até 5 dias úteis." Se não houver prazo, escreva "não há prazo".',
-      label:"Regimento · Seção 4 — Governança · Registro/Ata", type:"text", autoGrow:true},
-    {id:"q13", num:13, title:"O que cada área faz na reunião? E o que decide?",
-      dica:'Uma área por linha. Se a reunião tem etapas, repita a área e comece o texto com a etapa (ex.: "V0 — avaliar…"). Pode escrever mais de uma responsabilidade na mesma célula, uma por linha.',
-      label:"Regimento · Seção 5 — Papéis e Responsabilidades", type:"table", cellType:"textarea", required:true,
-      columns:["Área","Responsabilidades"],
-      example:["Jurídico","Identificar riscos jurídicos do terreno e das partes envolvidas."]},
-    {id:"q14", num:14, title:"O que precisa estar pronto para a reunião acontecer? Quem entrega?",
-      dica:'Um item por linha: o que é, como ele é (bem resumido) e qual setor entrega. Ex.: estudos, orçamento, relatórios, apresentações.',
-      label:"Regimento · Seção 6 — Entradas (Inputs)", type:"table", cellType:"textarea",
+    {id:"q3", num:3, title:"Para quais empresas e setores esse fórum vale?",
+      dica:'Indique a empresa (Gadens, Make It ou ambas) e os setores envolvidos. Se o fórum atende as duas empresas, deixe claro se as decisões valem para ambas ou se são tomadas separadamente por empresa.',
+      label:"Regimento · Seção 2 — Aplicação", type:"text", autoGrow:true},
+    {id:"q4", num:4, title:"O fórum é permanente ou temporário?",
+      dica:'Permanente: não tem data para acabar. Temporário: tem data de término.',
+      label:"Regimento · Seção 3 — Classificação do fórum (vigência)", type:"text", choice:["Permanente","Temporário"]},
+    {id:"q5", num:5, title:"Se é temporário, até quando vale?",
+      dica:'Escreva a data no formato DD/MM/AAAA. Se o fórum é permanente, deixe em branco.',
+      label:"Regimento · Seção 3 — Classificação do fórum (vigência)", type:"text"},
+    {id:"q6", num:6, title:"Quais áreas estão envolvidas no fórum?",
+      dica:'Uma área por linha. Pode indicar quais são obrigatórias e qual área organiza e conduz.',
+      label:"Regimento · Seção 4 — Áreas envolvidas", type:"text", autoGrow:true},
+    {id:"q7", num:7, title:"O Comitê é consultivo ou deliberativo?",
+      dica:'Consultivo: o Comitê recomenda e quem decide é a instância superior. Deliberativo: o Comitê decide dentro da alçada que recebeu. Sem instrumento formal de delegação (pergunta abaixo), o Comitê é consultivo.',
+      label:"Regimento · Seção 5 — Natureza e alçada (somente Comitê)", type:"text", choice:["Consultivo","Deliberativo"], comite:true},
+    {id:"q8", num:8, title:"Quem é a instância superior do Comitê?",
+      dica:'É quem decidiria o tema se o Comitê não existisse. Quando quem decide for uma pessoa, e não um colegiado, escolha "Outra" e informe o cargo na pergunta seguinte.',
+      label:"Regimento · Seção 5 — Natureza e alçada (somente Comitê)", type:"text", choice:["Conselho","Diretoria","Outra"], comite:true},
+    {id:"q9", num:9, title:"Se a instância superior é \"Outra\", qual é o órgão ou o cargo?",
+      dica:'Só preencha se escolheu "Outra" na pergunta anterior.',
+      label:"Regimento · Seção 5 — Natureza e alçada (somente Comitê)", type:"text", comite:true},
+    {id:"q10", num:10, title:"Qual é o documento que dá a alçada ao Comitê?",
+      dica:'Ex.: ata, política de alçadas ou outro. Esse documento também entra nas Referências. Se algum tema do Comitê pede verbos como "aprovar" ou "decidir" e não há esse documento, o Comitê é consultivo para o tema.',
+      label:"Regimento · Seção 5 — Natureza e alçada (somente Comitê)", type:"text", autoGrow:true, comite:true},
+    {id:"q11", num:11, title:"Quais temas o Comitê trata e qual é o limite ou alçada de cada um?",
+      dica:'Um tema por linha. No limite, informe o valor ou o tipo de matéria.',
+      label:"Regimento · Seção 6 — Escopo (somente Comitê)", type:"table", cellType:"textarea", comite:true,
+      columns:["Tema tratado pelo Comitê","Limite / alçada"],
+      example:["Aprovação de aditivo contratual","Até R$ 100 mil"]},
+    {id:"q12", num:12, title:"Algum tema pode ser confundido com o escopo de outro fórum? Qual fórum cuida dele?",
+      dica:'Só preencha se houver tema que possa ser confundido. Se não houver, deixe em branco: a tabela "Fora do escopo" sai do Word.',
+      label:"Regimento · Seção 6 — Escopo (somente Comitê)", type:"table", cellType:"textarea", comite:true,
+      columns:["Tema fora do escopo","Pertence a"],
+      example:["Tema que parece do Comitê","Fórum ou instância responsável"]},
+    {id:"q13", num:13, title:"Quem é o Coordenador do fórum? (nome e cargo)",
+      dica:'Conduz o fórum, valida a pauta e consolida a ata. Em Comitê, reporta à instância superior e tem voto de desempate. Toda função precisa ter nome.',
+      label:"Regimento · Seção 7 — Composição, papéis e responsabilidades", type:"text", required:true},
+    {id:"q14", num:14, title:"Quem é o Secretário? (nome e cargo)",
+      dica:'Convoca, circula o material de apoio, redige a ata, atualiza e cobra os encaminhamentos e apura os indicadores. O Secretário pode ser um dos membros.',
+      label:"Regimento · Seção 7 — Composição, papéis e responsabilidades", type:"text"},
+    {id:"q15", num:15, title:"Quem são os Membros / Participantes? (nome e cargo)",
+      dica:'Um por linha. Em Comitê, o mínimo é de 3 membros com participação na decisão, e o máximo recomendado é de 7.',
+      label:"Regimento · Seção 7 — Composição, papéis e responsabilidades", type:"text", autoGrow:true},
+    {id:"q16", num:16, title:"Quem são os Convidados? (nome e cargo)",
+      dica:'Um por linha. Convidado participa de pauta específica, sem participar das decisões. Se não houver, deixe em branco.',
+      label:"Regimento · Seção 7 — Composição, papéis e responsabilidades", type:"text", autoGrow:true},
+    {id:"q17", num:17, title:"Quem convoca os participantes e agenda a reunião?",
+      dica:'Ex.: "A área de Novos Negócios convoca e organiza a pauta." Diga também se a reunião acontece quando alguém pede ou depois de outra etapa.',
+      label:"Regimento · Seção 8 — Governança · Convocação/Agendamento", type:"text", autoGrow:true},
+    {id:"q18", num:18, title:"Com que frequência a reunião acontece? Em que dia da semana e horário?",
+      dica:'Informe a recorrência, o dia da semana, o horário e as exceções. Para reunião extraordinária, diga quem pode convocar e com que antecedência.',
+      label:"Regimento · Seção 8 — Governança · Periodicidade", type:"text", autoGrow:true},
+    {id:"q19", num:19, title:"A reunião é presencial, online ou híbrida? Existe alguma exceção?",
+      dica:'Ex.: "Preferencialmente presencial, podendo ser online quando necessário."',
+      label:"Regimento · Seção 8 — Governança · Formato", type:"text"},
+    {id:"q20", num:20, title:"Quem envia o material de apoio da reunião?",
+      dica:'Informe a área ou o cargo responsável. O modelo escreve: "Material de apoio enviado por [responsável] com [antecedência] de antecedência".',
+      label:"Regimento · Seção 8 — Governança · Pauta/Material de Apoio", type:"text"},
+    {id:"q21", num:21, title:"Com quanta antecedência o material de apoio é enviado?",
+      dica:'Ex.: "2 dias úteis". Em Comitê, material enviado fora do prazo não é objeto de decisão, salvo concordância de todos os presentes.',
+      label:"Regimento · Seção 8 — Governança · Pauta/Material de Apoio", type:"text"},
+    {id:"q22", num:22, title:"Onde a ata é registrada? (local ou ferramenta)",
+      dica:'Ex.: pasta do SharePoint, ClickUp. O modelo escreve: "Ata registrada em [local ou ferramenta]".',
+      label:"Regimento · Seção 8 — Governança · Registro/Ata", type:"text"},
+    {id:"q23", num:23, title:"Quais temas específicos entram na pauta? Qual o tipo e o tempo de cada um?",
+      dica:'Um tema por linha. Tipo: Informação (comunicar), Debate (discutir sem decisão formal) ou Decisão (sair com algo decidido e registrado em ata). Tempo em minutos. Os itens fixos da pauta (quórum, encaminhamentos anteriores, indicadores e novos encaminhamentos) já vêm no modelo.',
+      label:"Regimento · Seção 8.1 — Estrutura da pauta", type:"table", cellType:"textarea",
+      columns:["Tema","Tipo (Informação / Debate / Decisão)","Tempo (min)"],
+      example:["Avaliação das oportunidades","Decisão","30"]},
+    {id:"q24", num:24, title:"Quantos minutos para os encaminhamentos da reunião anterior?",
+      dica:'Só o número de minutos. É o item 2 da pauta.',
+      label:"Regimento · Seção 8.1 — Estrutura da pauta", type:"text"},
+    {id:"q25", num:25, title:"Quantos minutos para os indicadores do período?",
+      dica:'Só o número de minutos. É o item 3 da pauta.',
+      label:"Regimento · Seção 8.1 — Estrutura da pauta", type:"text"},
+    {id:"q26", num:26, title:"Quantos minutos para os novos encaminhamentos (responsável e prazo)?",
+      dica:'Só o número de minutos. É o último item da pauta.',
+      label:"Regimento · Seção 8.1 — Estrutura da pauta", type:"text"},
+    {id:"q27", num:27, title:"Em quantos dias úteis o Coordenador encaminha a recomendação à instância superior?",
+      dica:'Só o número de dias úteis após a reunião. Vale para o Comitê consultivo.',
+      label:"Regimento · Seção 9 — Quórum e decisão (somente Comitê)", type:"text", comite:true},
+    {id:"q28", num:28, title:"O que precisa estar pronto para a reunião acontecer? Quem entrega?",
+      dica:'Um item por linha: o que é, como ele é (bem resumido) e qual área entrega.',
+      label:"Regimento · Seção 12 — Entradas do processo (Inputs)", type:"table", cellType:"textarea",
       columns:["Input","Descrição","Responsável"],
       example:["Estudo de Mercado","Análise de demanda, concorrência e potencial de venda.","Comercial"]},
-    {id:"q15", num:15, title:"O que a reunião entrega no fim? Quem é responsável por cada item?",
+    {id:"q29", num:29, title:"O que a reunião entrega no fim? Quem é responsável por cada item?",
       dica:'Um item por linha. Pense em: a decisão (ex.: Go / No Go / Ajustes), a ata e os próximos passos.',
-      label:"Regimento · Seção 7 — Saídas (Outputs)", type:"table", cellType:"textarea",
+      label:"Regimento · Seção 13 — Saídas do processo (Outputs)", type:"table", cellType:"textarea",
       columns:["Output","Descrição","Responsável"],
       example:["Ata da Reunião","Registro das discussões e da decisão tomada.","Incorporação"]},
-    {id:"q16", num:16, title:"Existe algum documento, modelo, norma ou procedimento que a reunião usa como base?",
-      dica:'Um por linha. Ex.: "Modelo de Ata padrão"; "PO.GG.QLD.002 - Regras de elaboração de documento". Se não houver, escreva "não há".',
-      label:"Regimento · Seção 8 — Referências", type:"text", autoGrow:true},
-    {id:"q17", num:17, title:"Tem mais alguma coisa que quem for escrever o Regimento precisa saber?",
+    {id:"q30", num:30, title:"Em que ferramenta os encaminhamentos são acompanhados?",
+      dica:'Ex.: ata, ClickUp ou outra.',
+      label:"Regimento · Seção 14 — Encaminhamentos", type:"text"},
+    {id:"q31", num:31, title:"Existe algum documento, modelo, norma ou procedimento que o fórum usa como base?",
+      dica:'Um por linha. Ex.: "Modelo de Ata padrão"; "PO.GG.PRO.002 - Regras de elaboração de documento". Em Comitê, o documento que dá a alçada (pergunta 10) entra sozinho. Se não houver, escreva "não há".',
+      label:"Regimento · Seção 16 — Referências", type:"text", autoGrow:true},
+    {id:"q32", num:32, title:"Tem mais alguma coisa que quem for escrever o Regimento precisa saber?",
       dica:"Exceções, casos em que a reunião muda, problemas que já aconteceram, ideias de melhoria — tudo ajuda. Isso não vai para o Word.",
       label:null, type:"text"}
   ];
 '''
 
+# ------------------------------------------------------------------ funcoes do tipo de forum (antes do progresso)
+TIPO_JS = r'''  // ---------- Tipo de fórum (Reunião de gestão x Comitê) ----------
+  function valorQ(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
+  function tipoForum(){ return valorQ("id_tipo_forum"); }
+  function ehComite(){ return tipoForum() === "Comitê"; }
+  function visivel(q){ return !q.comite || ehComite(); }
+  function aplicaTipo(){
+    var c = ehComite(), n = 0;
+    QUESTIONS.forEach(function(q){
+      var b = container.querySelector('[data-block="' + q.id + '"]');
+      if(q.comite && b) b.style.display = c ? "" : "none";
+      if(!visivel(q)) return;
+      n++; q.num = n;
+      var s = b ? b.querySelector(".qn") : null;
+      if(s) s.textContent = String(n);
+    });
+    updateProgress();
+  }
+  document.getElementById("id_tipo_forum").addEventListener("change", function(){ aplicaTipo(); });
+  container.addEventListener("change", function(e){
+    if(e.target && e.target.tagName === "SELECT"){ scheduleSave(); updateProgress(); }
+  });
+
+'''
+
+PROGRESSO_JS = '''  function updateProgress(){
+    var vis = QUESTIONS.filter(visivel);
+    var total = vis.length + 1;
+    var filled = 0;
+    if(isIdentificacaoFilled()) filled++;
+    vis.forEach(function(q){ if(isQuestionFilled(q)) filled++; });
+    var pct = Math.round((filled/total)*100);
+    document.getElementById("progress-bar-fill").style.width = pct + "%";
+    document.getElementById("progress-bar-label").textContent = pct + "% preenchido";
+  }
+'''
+
+MISSING_JS = '''  function getMissingRequired(){
+    var missing = [];
+    [["id_nome","Nome de quem preenche"],["id_email","E-mail corporativo"],["id_setor","Área responsável pela reunião"],
+     ["id_empresa","Empresa do Grupo"],["id_data","Data de preenchimento"],["id_tarefa","Nome da reunião ou comitê"],
+     ["id_tipo_forum","Tipo de fórum"]].forEach(function(c){
+      if(document.getElementById(c[0]).value.trim() === "") missing.push({label:c[1], el: document.getElementById(c[0])});
+    });
+    var q1 = document.getElementById("q1");
+    if(q1.value.trim() === "") missing.push({label:"Pergunta " + qById["q1"].num + " — Objetivo do fórum", el: q1});
+    var q13 = document.getElementById("q13");
+    if(q13.value.trim() === "") missing.push({label:"Pergunta " + qById["q13"].num + " — Coordenador", el: q13});
+    return missing;
+  }
+'''
+
 # ------------------------------------------------------------------ motor do Word
 ENGINE_JS = r'''function buildAplicacaoText(){
-    var texto = document.getElementById("q3").value.trim();
+    var texto = valorQ("q3");
     if(texto) return texto;
-    return document.getElementById("id_empresa").value.trim();
+    return valorQ("id_empresa");
   }
 
   function joinText(ids){
@@ -236,27 +349,96 @@ ENGINE_JS = r'''function buildAplicacaoText(){
     return clean.map(function(s, i){ return s + (i === clean.length - 1 ? "." : ";"); });
   }
 
+  function soNumero(v){ var m = String(v || "").match(/\d+/); return m ? m[0] : "[XX]"; }
+  function textoOu(v, vazio){ v = String(v || "").replace(/\s+/g, " ").trim(); return v || vazio; }
+  function marca(on){ return on ? "(X) " : "(   ) "; }
+  // texto dentro de uma frase do modelo (o marcador esta no meio do texto)
+  function trocaInline(xml, token, valor){ return xml.split("{{" + token + "}}").join(escapeHtml(valor)); }
+  function removeTabela(xml, token){
+    var found = findEnclosingBlock(xml, "{{" + token + "}}", /<w:tbl(?=[ >])/, "</w:tbl>");
+    if(!found) return xml;
+    return xml.slice(0, found.start) + xml.slice(found.end);
+  }
+
   function buildFilledDocumentXml(xml){
-    // Elaborador: o cabecalho e a tabela Controle de emissao usam o marcador {{ELABORADOR}} (3 lugares no modelo)
+    var comite = ehComite();
+    // Elaborador: o cabecalho e a tabela Controle de emissao usam o marcador {{ELABORADOR}}
     var nomeElab = String((document.getElementById("id_nome") || {}).value || "").replace(/\s+/g, " ").trim();
     xml = xml.split("{{ELABORADOR}}").join(escapeHtml(nomeElab || "(não informado)"));
-    xml = marcadoresCabecalho(xml);   // {{SIGLA_SETOR}} e {{APROVADOR}} (25/11/2026); helpers vem do formulario de POP
+    xml = marcadoresCabecalho(xml);   // {{SIGLA_SETOR}}, {{SIGLA_EMPRESA}}, {{DATA_DOC}}, {{APROVADOR}}
+    xml = xml.split("{{EMPRESAS}}").join(escapeHtml(valorQ("id_empresa").toUpperCase()));
     xml = substituteSimpleToken(xml, "TITULO", document.getElementById("id_tarefa").value);
     xml = substituteSimpleToken(xml, "TITULO", document.getElementById("id_tarefa").value);
+
+    // 1 e 2
     xml = fillToken(xml, "OBJETIVO", joinText(["q1","q2"]), "(não informado)");
     xml = fillToken(xml, "APLICACAO", buildAplicacaoText(), "(não informado)");
-    xml = substituteRepeatingParagraph(xml, "AREA_ITEM", punctuateItems(getTextLines("q4")));
+    // 3 classificacao: vigencia
+    var perm = valorQ("q4") === "Permanente", temp = valorQ("q4") === "Temporário";
+    var ate = (valorQ("q5").match(/\d{2}\/\d{2}\/\d{4}/) || [""])[0];
+    xml = fillToken(xml, "VIG_PERM", marca(perm) + "Permanente", "");
+    xml = fillToken(xml, "VIG_TEMP", marca(temp) + "Temporário, até " + (temp && ate ? ate : "[DD/MM/AAAA]"), "");
+    // 4 areas
+    var areas = punctuateItems(getTextLines("q6"));
+    xml = substituteRepeatingParagraph(xml, "AREA_ITEM", areas.length ? areas : ["(não informado)"]);
 
-    xml = fillToken(xml, "GOV_CONVOCACAO", joinText(["q5","q6"]), "(não informado)");
-    xml = fillToken(xml, "GOV_PERIODICIDADE", joinText(["q7","q8"]), "(não informado)");
-    xml = fillToken(xml, "GOV_FORMATO", joinText(["q9"]), "(não informado)");
-    xml = fillToken(xml, "GOV_PAUTA", joinText(["q10"]), "(não informado)");
-    xml = fillToken(xml, "GOV_ATA", joinText(["q11","q12"]), "(não informado)");
+    if(comite){
+      // 5 natureza e alcada
+      var tc = valorQ("q7"), inst = valorQ("q8");
+      xml = fillToken(xml, "COM_TIPO_1", marca(tc === "Consultivo") + "Consultivo", "");
+      xml = fillToken(xml, "COM_TIPO_2", marca(tc === "Deliberativo") + "Deliberativo", "");
+      xml = fillToken(xml, "INST_1", marca(inst === "Conselho") + "Conselho", "");
+      xml = fillToken(xml, "INST_2", marca(inst === "Diretoria") + "Diretoria", "");
+      xml = fillToken(xml, "INST_3", marca(inst === "Outra") + "Outra: " + (inst === "Outra" ? textoOu(valorQ("q9"), "[informar órgão ou cargo]") : "[informar órgão ou cargo]"), "");
+      xml = fillToken(xml, "INSTRUMENTO", valorQ("q10"), "(não informado)");
+      // 6 escopo
+      var esc = getTableRowsFiltered("q11");
+      xml = substituteRepeatingRow(xml, ["ESCOPO_TEMA", "ESCOPO_LIMITE"], esc.length ? esc : [["(não informado)", "(não informado)"]]);
+      var fora = getTableRowsFiltered("q12");
+      if(fora.length) xml = substituteRepeatingRow(xml, ["FORA_TEMA", "FORA_PERTENCE"], fora);
+      else xml = removeTabela(xml, "FORA_TEMA");
+      // 9 prazo da recomendacao
+      xml = trocaInline(xml, "PRAZO_RECOMENDACAO", soNumero(valorQ("q27")));
+    }
 
-    xml = substituteRepeatingRow(xml, ["AREA", "AREA_RESP"], getTableRowsFiltered("q13"));
-    xml = substituteRepeatingRow(xml, ["INPUT", "INPUT_DESC", "INPUT_RESP"], getTableRowsFiltered("q14"));
-    xml = substituteRepeatingRow(xml, ["OUTPUT", "OUTPUT_DESC", "OUTPUT_RESP"], getTableRowsFiltered("q15"));
-    xml = substituteRepeatingParagraph(xml, "REFERENCIA_ITEM", punctuateItems(getTextLines("q16")));
+    // 7 composicao
+    xml = fillToken(xml, "COORD", valorQ("q13"), "(não informado)");
+    xml = fillToken(xml, "SECR", valorQ("q14"), "(não informado)");
+    var membros = getTextLines("q15").map(function(l){ return [l]; });
+    xml = substituteRepeatingRow(xml, ["MEMBRO"], membros.length ? membros : [["(não informado)"]]);
+    xml = substituteRepeatingRow(xml, ["CONVIDADO"], getTextLines("q16").map(function(l){ return [l]; }));
+
+    // 8 governanca
+    xml = fillToken(xml, "GOV_CONVOCACAO", valorQ("q17"), "(não informado)");
+    xml = fillToken(xml, "GOV_PERIODICIDADE", valorQ("q18"), "(não informado)");
+    xml = fillToken(xml, "GOV_FORMATO", valorQ("q19"), "(não informado)");
+    xml = trocaInline(xml, "MATERIAL_RESP", textoOu(valorQ("q20"), "(não informado)"));
+    xml = trocaInline(xml, "MATERIAL_ANTEC", textoOu(valorQ("q21"), "[XX]"));
+    xml = trocaInline(xml, "ATA_LOCAL", textoOu(valorQ("q22").replace(/[.\s]+$/, ""), "(não informado)"));
+
+    // 8.1 pauta
+    xml = trocaInline(xml, "TEMPO_ENC", soNumero(valorQ("q24")));
+    xml = trocaInline(xml, "TEMPO_IND", soNumero(valorQ("q25")));
+    xml = trocaInline(xml, "TEMPO_NOVOS", soNumero(valorQ("q26")));
+    var pauta = getTableRowsFiltered("q23").map(function(r, i){
+      return [String(i + (comite ? 4 : 3)), textoOu(r[0], "(não informado)"), textoOu(r[1], "(não informado)"), soNumero(r[2]) + " min"];
+    });
+    if(!pauta.length) pauta = [[comite ? "4" : "3", "(não informado)", "(não informado)", "[XX] min"]];
+    xml = substituteRepeatingRow(xml, ["PAUTA_N", "PAUTA_TEMA", "PAUTA_TIPO", "PAUTA_TEMPO"], pauta);
+
+    // 12 e 13 entradas e saidas
+    xml = substituteRepeatingRow(xml, ["INPUT", "INPUT_DESC", "INPUT_RESP"], getTableRowsFiltered("q28"));
+    xml = substituteRepeatingRow(xml, ["OUTPUT", "OUTPUT_DESC", "OUTPUT_RESP"], getTableRowsFiltered("q29"));
+
+    // 14 ferramenta de acompanhamento
+    xml = trocaInline(xml, "FERRAMENTA", textoOu(valorQ("q30").replace(/[.\s]+$/, ""), "(não informado)"));
+
+    // 16 referencias (em Comite, o instrumento de delegacao entra sozinho)
+    var refs = getTextLines("q31");
+    var instr = valorQ("q10").replace(/\s+/g, " ").trim();
+    if(comite && instr && refs.join(" ").toLowerCase().indexOf(instr.toLowerCase()) < 0) refs.push(instr);
+    refs = punctuateItems(refs);
+    xml = substituteRepeatingParagraph(xml, "REFERENCIA_ITEM", refs.length ? refs : ["(não informado)"]);
     return xml;
   }
 '''
@@ -277,30 +459,46 @@ WT_JS = r'''  function fillToken(xml, token, value, emptyText){
 
 '''
 
+EXEMPLOS_FONTE_JS = None
 
-def main(pop_html, modelo_docx, out_html):
+ID_TIPO_HTML = '''<input type="text" id="id_tarefa" placeholder="Ex.: Comitês de Novos Negócios" spellcheck="true">
+      </div>
+      <div class="id-field">
+        <label for="id_tipo_forum">Tipo de fórum
+          <span class="help-icon" tabindex="0">?<span class="tooltip-text">Comitê: decide ou recomenda formalmente sobre matéria que compromete a empresa, leva recomendação registrada a outra instância ou tem composição fixa de várias áreas sobre um tema transversal. Nos demais casos, Reunião de gestão. Presença de diretor, importância do tema, frequência ou nome atual do fórum não definem o tipo.</span></span>
+          <span class="req-mark">*</span>
+        </label>
+        <select id="id_tipo_forum">
+          <option value="" disabled selected>Selecione...</option>
+          <option value="Reunião de gestão">Reunião de gestão</option>
+          <option value="Comitê">Comitê</option>
+        </select>
+      </div>'''
+
+
+def main(pop_html, modelo_comite, modelo_gestao, out_html):
     s = open(pop_html, encoding="utf-8").read()
 
     m = re.search(r'(var TEMPLATE_DOCX_B64\s*=\s*")([^"]*)(")', s)
     if not m:
         raise SystemExit("Nao achei TEMPLATE_DOCX_B64")
-    s = s[:m.start(2)] + "<<B64>>" + s[m.end(2):]
+    s = s[:m.start(2)] + "<<B64>>" + s[m.end(2):m.end(3)] + ';\n  var TEMPLATE_DOCX_B64_GESTAO = "<<B64G>>"' + s[m.end(3):]
 
     # --- identidade
     s = rep_re(s, r"<title>.*?</title>", "<title>Levantamento de Regimento | Grupo Gadens</title>")
     s = rep(s, "<h1>G-Docs Formulário de Levantamento de Processo</h1>", "<h1>G-Docs Formulário de Levantamento de Regimento</h1>")
     s = rep_re(s, r"<p>Conte como o seu trabalho é feito.*?</p>",
                "<p>Conte como a reunião ou o comitê funciona — a equipe de Processos transforma em Regimento.</p>")
-    s = rep(s, 'var STORAGE_KEY = "gadens_levantamento_pop_v1";', 'var STORAGE_KEY = "gadens_levantamento_re_v1";')
+    s = rep(s, 'var STORAGE_KEY = "gadens_levantamento_pop_v1";', 'var STORAGE_KEY = "gadens_levantamento_re_v2";')
     s = rep(s, 'var THEME_KEY = "gadens_pop_theme";', 'var THEME_KEY = "gadens_re_theme";')
 
     s = rep_re(s, r'<div class="card instrucoes">.*?</ul>\s*</div>', '''<div class="card instrucoes">
     <h2>Antes de começar</h2>
-    <p style="font-size:.92rem; margin:0 0 8px;">Este formulário ajuda você a escrever o Regimento — o documento oficial que explica como uma reunião ou comitê funciona: para que serve, quem participa, quando acontece e o que entrega. Você responde com as suas palavras; o formulário monta o Word no modelo oficial.</p>
+    <p style="font-size:.92rem; margin:0 0 8px;">Este formulário ajuda você a escrever o Regimento — o documento oficial que explica como um fórum (reunião de gestão ou comitê) funciona: para que serve, quem participa, quando acontece e o que entrega. Você responde com as suas palavras; o formulário monta o Word no modelo oficial.</p>
     <ul>
-      <li>Escreva como se estivesse explicando a reunião a um colega novo. Não precisa "escrever bonito".</li>
-      <li>O botão "?" de cada pergunta mostra um exemplo do Regimento dos Comitês de Novos Negócios.</li>
-      <li>Se a reunião tem etapas (como V0, V1 e V2), escreva uma etapa por linha e comece cada linha com o nome da etapa.</li>
+      <li>Comece escolhendo o <b>tipo de fórum</b>. Se for Reunião de gestão, as perguntas que são só de Comitê (natureza e alçada, escopo e prazo da recomendação) não aparecem, e o Word sai com "Não aplicável a Reunião de gestão" nessas seções.</li>
+      <li>Escreva como se estivesse explicando o fórum a um colega novo. Não precisa "escrever bonito".</li>
+      <li>O botão "?" de cada pergunta explica como preencher e, quando existe, mostra um exemplo de Regimento já publicado.</li>
       <li>Se uma pergunta não se aplicar, escreva "não se aplica"; se não souber, escreva "não sei" e siga em frente.</li>
       <li>Nas tabelas, a linha cinza em itálico é só um exemplo — ela não é salva.</li>
       <li>Suas respostas ficam salvas neste computador enquanto você preenche. Gere o Word antes de fechar a página.</li>
@@ -311,29 +509,49 @@ def main(pop_html, modelo_docx, out_html):
     s = rep(s, 'placeholder="Ex.: Contas a receber"', 'placeholder="Ex.: Novos Negócios"')
     s = rep(s, 'Nome da tarefa ou rotina descrita\n          <span class="help-icon" tabindex="0">?<span class="tooltip-text">Título do documento</span></span>',
                'Nome da reunião ou comitê\n          <span class="help-icon" tabindex="0">?<span class="tooltip-text">Será o título do Regimento</span></span>')
-    s = rep(s, 'placeholder="Use o nome pelo qual ela é conhecida no dia a dia"', 'placeholder="Ex.: Comitês de Novos Negócios"')
+    s = rep(s, '<input type="text" id="id_tarefa" placeholder="Use o nome pelo qual ela é conhecida no dia a dia" spellcheck="true">\n      </div>', ID_TIPO_HTML)
     s = rep_re(s, r'<div class="card terminou">.*?</div>', '''<div class="card terminou">
     <h2>Terminou?</h2>
     <p>Releia rapidinho suas respostas e clique em "Enviar Respostas (gerar Word)" — isso monta o rascunho do Regimento já no modelo oficial. Abra o Word, dê uma conferida e envie para a equipe de Processos.</p>
-    <p>Código do documento, aprovações e controle de emissão são preenchidos pela equipe de Processos/Qualidade — você não precisa se preocupar com essa parte.</p>
+    <p>O número de sequência do código, as aprovações e o controle de emissão são preenchidos pela equipe de Processos/Qualidade — você não precisa se preocupar com essa parte.</p>
   </div>''')
     s = rep(s, "Grupo Gadens — Levantamento de Processo (base para POP)", "Grupo Gadens — Levantamento de Regimento")
 
     # --- perguntas
     s = rep_re(s, r"  var QUESTIONS = \[.*?\n  \];\n", QUESTIONS_JS)
+    # numero da pergunta em um <span> (renumera sozinho quando o tipo de forum muda)
+    s = rep(s, "htmlParts.push('<div class=\"section-bar\"><h3>' + q.num + '. ' + escapeHtml(q.title) +",
+               "htmlParts.push('<div class=\"section-bar\"><h3><span class=\"qn\">' + q.num + '</span>. ' + escapeHtml(q.title) +")
+    # pergunta de escolha (lista) no lugar da caixa de texto
+    s = rep(s, "    if(q.type === \"text\"){\n      htmlParts.push('<div class=\"text-field-wrap\">');",
+               "    if(q.choice){\n      htmlParts.push('<select id=\"' + q.id + '\" data-qid=\"' + q.id + '\"><option value=\"\">Selecione...</option>' +\n"
+               "        q.choice.map(function(o){ return '<option value=\"' + escapeHtml(o) + '\">' + escapeHtml(o) + '</option>'; }).join('') + '</select>');\n"
+               "    } else if(q.type === \"text\"){\n      htmlParts.push('<div class=\"text-field-wrap\">');")
 
-    # --- obrigatorias
-    s = rep(s, '{label:"Área Dona do Processo", el:', '{label:"Área responsável pela reunião", el:')
-    s = rep(s, '{label:"Nome da tarefa ou rotina", el:', '{label:"Nome da reunião ou comitê", el:')
-    s = rep(s, '{label:"Pergunta 1 — Objetivo do trabalho", el: q1}', '{label:"Pergunta 1 — Objetivo da reunião", el: q1}')
-    s = rep(s, 'if(!isQuestionFilled(qById["q9"])) missing.push({label:"Pergunta 9 — Passo a passo (pelo menos 1 linha preenchida)", el: document.getElementById("wrap_q9")});',
-               'if(!isQuestionFilled(qById["q13"])) missing.push({label:"Pergunta 13 — Papéis (pelo menos 1 área preenchida)", el: document.getElementById("wrap_q13")});')
-
-    # --- exportacao .txt
+    # --- tipo de forum: campo da identificacao (salvar, carregar, progresso, obrigatorios, exportacao)
+    s = rep(s, 'var idFieldsIds = ["id_nome","id_email","id_setor","id_empresa","id_aprovador","id_data","id_tarefa"];',
+               'var idFieldsIds = ["id_nome","id_email","id_setor","id_empresa","id_aprovador","id_data","id_tarefa","id_tipo_forum"];')
+    s = rep(s, 'tarefa: document.getElementById("id_tarefa").value\n',
+               'tarefa: document.getElementById("id_tarefa").value,\n        tipo_forum: document.getElementById("id_tipo_forum").value\n')
+    s = rep(s, 'document.getElementById("id_tarefa").value = state.identificacao.tarefa || "";',
+               'document.getElementById("id_tarefa").value = state.identificacao.tarefa || "";\n      document.getElementById("id_tipo_forum").value = state.identificacao.tipo_forum || "";')
+    s = rep(s, '           document.getElementById("id_tarefa").value.trim() !== "";',
+               '           document.getElementById("id_tarefa").value.trim() !== "" &&\n           document.getElementById("id_tipo_forum").value.trim() !== "";')
+    s = rep_re(s, r"  function updateProgress\(\)\{.*?\n  \}\n", PROGRESSO_JS)
+    s = rep(s, "  // ---------- Progresso ----------\n", TIPO_JS + "  // ---------- Progresso ----------\n")
+    s = rep_re(s, r"  function getMissingRequired\(\)\{.*?\n    return missing;\n  \}\n", MISSING_JS)
+    # rascunho de versao anterior (outras perguntas) nao pode ser carregado: o estado passa a ter "versao"
+    s = rep(s, "    var state = {\n      identificacao: {", "    var state = {\n      versao: 2,\n      identificacao: {")
+    s = rep(s, "      try{ state = JSON.parse(raw); }catch(err){ state = null; }\n    }",
+               "      try{ state = JSON.parse(raw); }catch(err){ state = null; }\n      if(state && state.versao !== 2) state = null;\n    }")
     s = rep(s, '"Sem nome da tarefa"', '"Sem nome da reunião"')
     s = rep(s, 'lines.push("LEVANTAMENTO DE PROCESSO — BASE PARA POP");', 'lines.push("LEVANTAMENTO DE REGIMENTO");')
     s = rep(s, 'lines.push("Área Dona do Processo: "', 'lines.push("Área responsável pela reunião: "')
-    s = rep(s, 'lines.push("Nome da tarefa ou rotina descrita: "', 'lines.push("Nome da reunião ou comitê: "')
+    s = rep(s, 'lines.push("Nome da tarefa ou rotina descrita: " + (document.getElementById("id_tarefa").value || "-"));',
+               'lines.push("Nome da reunião ou comitê: " + (document.getElementById("id_tarefa").value || "-"));\n    lines.push("Tipo de fórum: " + (document.getElementById("id_tipo_forum").value || "-"));')
+    s = rep(s, '    QUESTIONS.forEach(function(q){\n      lines.push("----------------------------------------");',
+               '    QUESTIONS.forEach(function(q){\n      if(!visivel(q)) return;\n      lines.push("----------------------------------------");')
+    s = rep(s, "  loadState();\n  updateProgress();", "  loadState();\n  aplicaTipo();\n  updateProgress();")
 
     # --- motor do Word
     s = rep_re(s, r"function buildAplicacaoText\(\)\{.*?\n  \}\n", "@@ENGINE@@\n")
@@ -345,6 +563,10 @@ def main(pop_html, modelo_docx, out_html):
           var val = (rowValues[i] || "").trim();
           block = block.replace(re, '<w:t xml:space="preserve">' + escapeHtml(val) + '</w:t>');""",
                """          block = fillToken(block, tok, rowValues[i], "");""")
+    # modelo certo conforme o tipo de forum
+    s = rep(s, "      var templateBytes = base64ToUint8Array(TEMPLATE_DOCX_B64);",
+               "      if(!tipoForum()) throw new Error(\"escolha o tipo de fórum (Reunião de gestão ou Comitê).\");\n"
+               "      var templateBytes = base64ToUint8Array(ehComite() ? TEMPLATE_DOCX_B64 : TEMPLATE_DOCX_B64_GESTAO);")
     s = rep(s, 'var filename = "POP - " + tarefa', 'var filename = "Regimento - " + tarefa')
     s = rep(s, "Abra e revise antes de enviar à equipe de Processos. O código do documento já sai com a sigla da empresa e do setor; a equipe de Processos preenche o número de sequência (XXX), o fluxo Bizagi, as aprovações e o controle de emissão.",
                "Abra e revise antes de enviar à equipe de Processos. O código do documento já sai com a sigla da empresa e do setor; a equipe de Processos preenche o número de sequência (XXX), as aprovações e o controle de emissão.")
@@ -355,6 +577,27 @@ def main(pop_html, modelo_docx, out_html):
     s = rep(s, 'title:"Para qual empresa do grupo é esse processo?"', 'title:"Para qual empresa do grupo é essa reunião?"')
     s = rep(s, 'title:"Qual é o nome da tarefa ou rotina que você vai descrever?", dica:"Use o nome pelo qual ela é conhecida no dia a dia."',
                'title:"Qual é o nome da reunião ou comitê?", dica:"Esse nome será o título do Regimento."')
+    s = rep(s, 'dica:"Esse nome será o título do Regimento.", label:"Identificação"}',
+               'dica:"Esse nome será o título do Regimento.", label:"Identificação"},\n'
+               '      {kind:"choice", field:"id_tipo_forum", title:"Esse fórum é uma Reunião de gestão ou um Comitê?", dica:"Comitê decide ou recomenda formalmente sobre matéria que compromete a empresa. Nos demais casos, é Reunião de gestão.", label:"Identificação"}')
+    s = rep(s, 'return {kind: q.type === "table" ? "table" : "text", q:q,',
+               'return {kind: q.choice ? "choice" : (q.type === "table" ? "table" : "text"), field: q.id, q:q,')
+    # escolha generica (antes so servia para a empresa)
+    s = rep(s, 'Array.prototype.forEach.call($("id_empresa").options, function(o){\n          if(!o.value) return;',
+               'Array.prototype.forEach.call($(s.field).options, function(o){\n          if(!o.value) return;')
+    s = rep(s, 'var opts = Array.prototype.filter.call($("id_empresa").options, function(o){ return o.value; });',
+               'var opts = Array.prototype.filter.call($(STEPS[st.idx].field).options, function(o){ return o.value; });')
+    s = rep(s, '      setVal($("id_empresa"), v);\n      elAnswer.value = v;\n      speak("Empresa " + v + " anotada.", nextStep);',
+               '      setVal($(STEPS[st.idx].field), v);\n      elAnswer.value = v;\n      speak(v + " anotada.", nextStep);')
+    s = rep(s, 'setHelp("Diga o nome da empresa ou toque numa das opções.");', 'setHelp("Diga uma das opções ou toque nela.");')
+    s = rep(s, 'speak("Não encontrei essa empresa. Diga o nome de uma das opções que aparecem na tela.", listenForPhase);',
+               'speak("Não encontrei essa opção. Diga uma das opções que aparecem na tela.", listenForPhase);')
+    s = rep(s, 'speak("Qual empresa?", startChoice);', 'speak("Qual opção?", startChoice);')
+    s = rep(s, 'setVal($("id_empresa"), ""); refreshAnswer();', 'setVal($(STEPS[st.idx].field), ""); refreshAnswer();')
+    s = rep(s, "    function nextStep(){\n      if(st.idx + 1 >= STEPS.length) finishAll(); else enterStep(st.idx + 1);\n    }\n    function prevStep(){ enterStep(Math.max(0, st.idx - 1)); }",
+               "    function ocultoStep(i){ var q = STEPS[i] && STEPS[i].q; return !!(q && !visivel(q)); }\n"
+               "    function nextStep(){\n      var i = st.idx + 1;\n      while(i < STEPS.length && ocultoStep(i)) i++;\n      if(i >= STEPS.length) finishAll(); else enterStep(i);\n    }\n"
+               "    function prevStep(){\n      var i = st.idx - 1;\n      while(i > 0 && ocultoStep(i)) i--;\n      enterStep(Math.max(0, i));\n    }")
 
     # --- exemplos
     s = rep_re(s, r"  var EXEMPLOS = \{.*?\n  var EXEMPLOS_NOTAS = \{.*?\};\n",
@@ -363,13 +606,14 @@ def main(pop_html, modelo_docx, out_html):
     s = rep(s, '(lista.length > 1 ? "Exemplos de POPs já publicados" : "Exemplo de POP já publicado")',
                '(lista.length > 1 ? "Exemplos de Regimentos já publicados" : "Exemplo de Regimento já publicado")')
 
-    b64 = base64.b64encode(open(modelo_docx, "rb").read()).decode("ascii")
-    s = s.replace("<<B64>>", b64)
+    b64c = base64.b64encode(open(modelo_comite, "rb").read()).decode("ascii")
+    b64g = base64.b64encode(open(modelo_gestao, "rb").read()).decode("ascii")
+    s = s.replace("<<B64>>", b64c).replace("<<B64G>>", b64g)
     open(out_html, "w", encoding="utf-8").write(s)
     print("ok ->", out_html, len(s), "bytes")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         raise SystemExit(__doc__)
     main(*sys.argv[1:])
